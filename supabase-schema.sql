@@ -1,15 +1,13 @@
--- 在 Supabase SQL Editor 執行此檔案
-
-CREATE TABLE IF NOT EXISTS attendance (
-  id BIGSERIAL PRIMARY KEY,
-  user_id TEXT NOT NULL,
-  user_name TEXT NOT NULL,
-  picture TEXT,
-  location TEXT,
-  timestamp TIMESTAMPTZ DEFAULT NOW(),
-  type TEXT DEFAULT 'checkin'
-);
-
-ALTER TABLE attendance ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "allow_insert" ON attendance FOR INSERT WITH CHECK (true);
-CREATE POLICY "allow_select" ON attendance FOR SELECT USING (true);
+-- 本檔案僅為設計註記，全部內容皆為註解，在 Supabase SQL Editor 執行不會產生任何變更。
+--
+-- 資料表統一狀態（2026-12-29）：
+--   唯一正式表 = public.attendance_records
+--     - 寫入：index.html（Supabase client）與 api/checkin.js（service_role）
+--     - 讀取：api/admin-attendance.js（service_role），員工姓名/頭像另查 employees 補上
+--     - 程式使用欄位：id、employee_id、record_type、location、timestamp
+--   舊表 public.attendance 已停用（前端與後端皆不再讀寫），
+--   待後台確認舊資料筆數、確認無需保留後，再另案決定退場方式。
+--   本次不刪表、不刪資料，本檔案也不再包含舊表 attendance 的建立指令或任何寬鬆的 anon policy。
+--
+-- 權限收緊（RLS 啟用、收回 anon 權限）已移至遷移檔：
+--   migrations/20261229_lockdown_attendance.sql
