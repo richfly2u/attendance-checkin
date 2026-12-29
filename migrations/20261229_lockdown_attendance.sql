@@ -4,10 +4,15 @@
 --   2. 部署平台已設定 SUPABASE_SERVICE_ROLE_KEY（service_role key，非 anon key）
 -- 後端 api/admin-attendance.js 與 api/checkin.js 以 service_role 繞過 RLS。
 -- 此檔案僅新增，未對生產資料庫執行。
+--
+-- 資料表統一狀態（2026-12-29）：
+--   唯一正式表 = public.attendance_records（index.html / api/checkin.js 寫入，api/admin-attendance.js 讀取）。
+--   public.attendance 為舊表，已停用（後端與前端皆不再讀寫），待確認無需保留後再另案處理；
+--   本次不刪表、不刪資料，下方僅收回 anon 權限。
 
 BEGIN;
 
--- admin.html 後端改讀的舊表：移除 anon 公開讀取與寫入
+-- 舊表 attendance（已停用，待確認）：移除 anon 公開讀取與寫入，不刪表不刪資料
 ALTER TABLE public.attendance ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "allow_select" ON public.attendance;
 DROP POLICY IF EXISTS "allow_insert" ON public.attendance;

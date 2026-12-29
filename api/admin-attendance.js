@@ -1,8 +1,14 @@
 // api/admin-attendance.js — Vercel Serverless Function
 // 驗證管理密碼後，以 service_role key 讀取 Supabase 打卡資料
+// 唯一正式表為 attendance_records；員工姓名由後端以 service_role 查 employees 補上
 // 密碼僅存在於環境變數 ADMIN_PASSWORD，不寫入 log
 
 import { createHash, timingSafeEqual } from 'node:crypto';
+
+const SB_HEADERS = (key) => ({
+  'apikey': key,
+  'Authorization': `Bearer ${key}`
+});
 
 function passwordMatches(input, expected) {
   const a = createHash('sha256').update(String(input)).digest();
@@ -34,21 +40,53 @@ export default async function handler(req, res) {
   }
 
   try {
-    const response = await fetch(
-      `${SUPABASE_URL}/rest/v1/attendance?order=timestamp.desc&limit=500`,
-      {
-        headers: {
-          'apikey': SUPABASE_KEY,
-          'Authorization': `Bearer ${SUPABASE_KEY}`
-        }
-      }
-    );
+    const headers = SB_HEADERS(SUPABASE_KEY);
 
-    if (!response.ok) {
-      throw new Error(`Supabase 回應 ${response.status}`);
+    const recordsRes = await fetch(
+      `${SUPABASE_URL}/rest/v1/attendance_records?select=*&order=timestamp.desc&limit=500`,
+      { headers }
+    );
+    if (!recordsRes.ok) {
+      throw new Error(`Supabase 回應 ${recordsRes.status}`);
+    }
+    const rows = await recordsRes.json();
+
+    // 以 service_role 查 employees 取得姓名與頭像，前端不直讀 employees
+    const empIds = [...new Set(
+      rows
+        .map(r => r.employee_id)
+        .filter(id => id !== null && id !== undefined && id !== '')
+        .map(String)
+    )];
+    const empMap = new Map();
+    if (empIds.length > 0) {
+      const empRes = await fetch(
+        `${SUPABASE_URL}/rest/v1/employees?select=*&id=in.(${empIds.map(encodeURIComponent).join(',')})`,
+        { headers }
+      );
+      if (!empRes.ok) {
+        throw new Error(`Supabase employees 回應 ${empRes.status}`);
+      }
+      const employees = await empRes.json();
+      for (const emp of employees) {
+        empMap.set(String(emp.id), emp);
+      }
     }
 
-    const records = await response.json();
+    // 輸出欄位對齊 admin.html：user_name / picture / location / timestamp
+    const records = rows.map(r => {
+      const emp = empMap.get(String(r.employee_id));
+      return {
+        id: r.id,
+        employee_id: r.employee_id,
+        user_name: emp?.name ?? emp?.employee_name ?? '未知員工',
+        picture: emp?.picture ?? emp?.picture_url ?? null,
+        location: r.location ?? null,
+        timestamp: r.timestamp,
+        record_type: r.record_type
+      };
+    });
+
     return res.status(200).json({ records });
   } catch (err) {
     console.error('讀取打卡資料失敗:', err.message);
