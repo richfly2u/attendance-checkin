@@ -16,6 +16,12 @@ function passwordMatches(input, expected) {
   return timingSafeEqual(a, b);
 }
 
+// PostgREST in.(...) 清單值以雙引號包覆，並跳脫反斜線與雙引號，
+// 避免 employee_id 含逗號、括號、引號等字元破壞查詢語法
+function toInListValue(id) {
+  return `"${String(id).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -52,20 +58,25 @@ export default async function handler(req, res) {
     const rows = await recordsRes.json();
 
     // 以 service_role 查 employees 取得姓名與頭像，前端不直讀 employees
+    // employee_id 去重並濾除 null / undefined / 空字串 / 純空白
     const empIds = [...new Set(
       rows
         .map(r => r.employee_id)
-        .filter(id => id !== null && id !== undefined && id !== '')
+        .filter(id => id !== null && id !== undefined && String(id).trim() !== '')
         .map(String)
     )];
     const empMap = new Map();
+    // 空清單時不查 employees
     if (empIds.length > 0) {
+      const inList = empIds.map(id => encodeURIComponent(toInListValue(id))).join(',');
       const empRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/employees?select=*&id=in.(${empIds.map(encodeURIComponent).join(',')})`,
+        `${SUPABASE_URL}/rest/v1/employees?select=id,name,picture&id=in.(${inList})`,
         { headers }
       );
       if (!empRes.ok) {
-        throw new Error(`Supabase employees 回應 ${empRes.status}`);
+        // 第二次查詢失敗：明確回 500，訊息與 attendance_records 失敗區分
+        console.error('讀取員工資料失敗:', `Supabase employees 回應 ${empRes.status}`);
+        return res.status(500).json({ error: '員工資料讀取失敗' });
       }
       const employees = await empRes.json();
       for (const emp of employees) {
@@ -79,8 +90,8 @@ export default async function handler(req, res) {
       return {
         id: r.id,
         employee_id: r.employee_id,
-        user_name: emp?.name ?? emp?.employee_name ?? '未知員工',
-        picture: emp?.picture ?? emp?.picture_url ?? null,
+        user_name: emp?.name ?? '未知員工',
+        picture: emp?.picture ?? null,
         location: r.location ?? null,
         timestamp: r.timestamp,
         record_type: r.record_type
