@@ -321,14 +321,20 @@ async function doCheckin(recordType) {
             return;
         }
 
-        const { error: insertError } = await supabase.from('attendance_records').insert([{
-            employee_id: cachedEmpId,
-            record_type: recordType,
-            location: finalLocation,
-            timestamp: now.toISOString()
-        }]);
-
-        if (insertError) throw insertError;
+        const apiRes = await fetch('/api/checkin', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                employeeId: cachedEmpId,
+                recordType: recordType,
+                location: finalLocation,
+                timestamp: now.toISOString()
+            })
+        });
+        if (!apiRes.ok) {
+            const errBody = await apiRes.json().catch(() => ({}));
+            throw new Error(errBody.error || `伺服器錯誤 (${apiRes.status})`);
+        }
 
         const typeLabel = recordType === 'check_in' ? '上班' : '下班';
         const timeStr = now.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', second: '2-digit' });

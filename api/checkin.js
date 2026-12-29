@@ -1,5 +1,5 @@
 // api/checkin.js — Vercel Serverless Function
-// 接收打卡資料並寫入 Supabase
+// 接收打卡資料並以 service_role key 寫入 Supabase（繞過 RLS）
 
 export default async function handler(req, res) {
   // CORS
@@ -12,21 +12,24 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const { userId, userName, picture, location, timestamp, type } = req.body;
+  const { employeeId, recordType, location, timestamp } = req.body || {};
 
-  if (!userId || !userName) {
+  if (!employeeId || !recordType) {
     return res.status(400).json({ error: '缺少必要欄位' });
+  }
+  if (recordType !== 'check_in' && recordType !== 'check_out') {
+    return res.status(400).json({ error: 'recordType 不合法' });
   }
 
   const SUPABASE_URL = process.env.SUPABASE_URL;
-  const SUPABASE_KEY = process.env.SUPABASE_ANON_KEY;
+  const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!SUPABASE_URL || !SUPABASE_KEY) {
     return res.status(500).json({ error: 'Supabase 環境變數未設定' });
   }
 
   try {
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/attendance`, {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/attendance_records`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -35,12 +38,10 @@ export default async function handler(req, res) {
         'Prefer': 'return=minimal'
       },
       body: JSON.stringify({
-        user_id: userId,
-        user_name: userName,
-        picture: picture || '',
-        location: location || '',
-        timestamp: timestamp || new Date().toISOString(),
-        type: type || 'checkin'
+        employee_id: employeeId,
+        record_type: recordType,
+        location: location ?? null,
+        timestamp: timestamp || new Date().toISOString()
       })
     });
 
@@ -52,7 +53,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ success: true, message: '打卡成功' });
 
   } catch (err) {
-    console.error('Supabase 寫入失敗:', err);
-    return res.status(500).json({ error: '資料儲存失敗', detail: err.message });
+    console.error('Supabase 寫入失敗:', err.message);
+    return res.status(500).json({ error: '資料儲存失敗' });
   }
 }
